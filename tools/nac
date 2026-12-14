@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+#
+# nac - tiny helper to drive your rooted NAC over SSH from a Mac/Linux box.
+#
+# Connection settings come from the environment:
+#   NAC_IP     (required)  the IP your NAC got, e.g. 192.168.1.42
+#   NAC_USER   (optional)  defaults to "root"
+#   NAC_PORT   (optional)  defaults to 22
+#   NAC_KEY    (optional)  path to a private key to use
+#   NAC_SSH_OPTS (optional) extra raw options passed to ssh/scp
+#
+# Usage:
+#   nac                      open an interactive root shell on the NAC
+#   nac <cmd...>             run a command on the NAC
+#                              e.g.  nac uname -a
+#   nac run <local.sh> [args...]
+#                            execute a LOCAL script on the NAC without
+#                            copying it to flash (streamed over stdin).
+#                              e.g.  nac run ./fix.sh foo bar
+#   nac push <local> [remote]  copy a file TO the NAC   (default dest: /tmp/)
+#   nac pull <remote> [local]  copy a file FROM the NAC (default dest: .)
+#   nac setup-key            install your SSH public key for passwordless login
+#   nac config               print the SSH config block you could paste in
+#
+# Notes:
+#   * `run` never touches the NAC's NAND flash - the script runs from stdin.
+#   * The host key is stored in a dedicated file so a changing NAC IP never
+#     clutters your ~/.ssh/known_hosts or triggers scary warnings.
+
+set -euo pipefail
+
+NAC_USER="${NAC_USER:-root}"
+NAC_PORT="${NAC_PORT:-22}"
+KNOWN_HOSTS="${HOME}/.config/open-my-nac/known_hosts"
+
+die() { printf 'nac: %s\n' "$*" >&2; exit 1; }
+
+case "${1:-}" in
+  -h|--help|help)
+    sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'
+    exit 0
+    ;;
+esac
+
+[ -n "${NAC_IP:-}" ] || die "NAC_IP is not set. Export it first, e.g.:
+    export NAC_IP=192.168.1.42"
+
+mkdir -p "$(dirname "$KNOWN_HOSTS")"
+
+# Common options. We relax the host-key check (fresh, often-reflashed box on a
+# trusted LAN) and add legacy algos so a 2014-era OpenSSH still negotiates with
+# a modern macOS client. Keepalives help on the NAC's weak Wi-Fi.
+SSH_OPTS=(
+  -p "$NAC_PORT"
+  -o StrictHostKeyChecking=accept-new
+  -o "UserKnownHostsFile=$KNOWN_HOSTS"
+  -o ConnectTimeout=10
+  -o ServerAliveInterval=15
+  -o ServerAliveCountMax=4
+  -o HostKeyAlgorithms=+ssh-rsa
+  -o PubkeyAcceptedKeyTypes=+ssh-rsa
+)
+[ -n "${NAC_KEY:-}" ] && SSH_OPTS+=(-i "$NAC_KEY")
+# shellcheck disable=SC2206
+[ -n "${NAC_SSH_OPTS:-}" ] && SSH_OPTS+=($NAC_SSH_OPTS)
+
+SCP_PORT_OPTS=(-P "$NAC_PORT")  # scp uses -P, not -p
+SCP_OPTS=(
+  "${SCP_PORT_OPTS[@]}"
+  -o StrictHostKeyChecking=accept-new
+  -o "UserKnownHostsFile=$KNOWN_HOSTS"
+  -o ConnectTimeout=10
+  -o HostKeyAlgorithms=+ssh-rsa
+  -o PubkeyAcceptedKeyTypes=+ssh-rsa
+)
+[ -n "${NAC_KEY:-}" ] && SCP_OPTS+=(-i "$NAC_KEY")
+# shellcheck disable=SC2206
+[ -n "${NAC_SSH_OPTS:-}" ] && SCP_OPTS+=($NAC_SSH_OPTS)
+
+TARGET="${NAC_USER}@${NAC_IP}"
+
+cmd="${1:-}"
+case "$cmd" in
+  run)
+    shift
+    script="${1:-}"; [ -n "$script" ] || die "usage: nac run <local.sh> [args...]"
+    [ -f "$script" ] || die "no such script: $script"
+    shift
+    # Stream the script to the NAC's shell; no file is written on the NAC.
+    exec ssh "${SSH_OPTS[@]}" "$TARGET" "sh -s -- $*" < "$script"
+    ;;
+  push)
+    shift
+    src="${1:-}"; [ -n "$src" ] || die "usage: nac push <local> [remote]"
+    dst="${2:-/tmp/}"
+    exec scp "${SCP_OPTS[@]}" "$src" "${TARGET}:${dst}"
+    ;;
+  pull)
+    shift
+    src="${1:-}"; [ -n "$src" ] || die "usage: nac pull <remote> [local]"
+    dst="${2:-.}"
+    exec scp "${SCP_OPTS[@]}" "${TARGET}:${src}" "$dst"
+    ;;
+  setup-key)
+    key="${NAC_KEY:-$HOME/.ssh/id_ed25519.pub}"
+    [ -f "$key" ] || key="${key%.pub}.pub"
+    [ -f "$key" ] || key="$HOME/.ssh/id_rsa.pub"
+    [ -f "$key" ] || die "no public key found; run: ssh-keygen -t ed25519"
+    echo "nac: installing $key on $TARGET ..."
+    ssh "${SSH_OPTS[@]}" "$TARGET" \
+      'umask 077; mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys' < "$key"
+    echo "nac: done. Passwordless login should now work."
+    ;;
+  config)
+    cat <<EOF
+# Paste into ~/.ssh/config, then use:  ssh nac
+Host nac
+    HostName ${NAC_IP}
+    User ${NAC_USER}
+    Port ${NAC_PORT}
+    StrictHostKeyChecking accept-new
+    UserKnownHostsFile ${KNOWN_HOSTS}
+    ServerAliveInterval 15
+    HostKeyAlgorithms +ssh-rsa
+    PubkeyAcceptedKeyTypes +ssh-rsa
+EOF
+    ;;
+  ""|shell)
+    exec ssh "${SSH_OPTS[@]}" "$TARGET"
+    ;;
+  *)
+    # Anything else: run it as a command on the NAC.
+    exec ssh "${SSH_OPTS[@]}" "$TARGET" "$@"
+    ;;
+esac

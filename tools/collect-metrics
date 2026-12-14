@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+#
+# collect-metrics - grab a usage/performance report from the NAC and save it
+# locally, so it can be analysed later (no Internet needed while connected
+# to the NAC).
+#
+# Usage:
+#   tools/collect-metrics [tag] [sample-seconds] [--no-plot]
+#     tag             label for the situation (default: snapshot)
+#                     suggestions: boot (right after start-up), idle,
+#                     carplay (CarPlay in use), nav (built-in nav in use)
+#     sample-seconds  CPU measurement window (default 10)
+#     --no-plot       skip the boot timeline SVG
+#
+# Needs NAC_IP (see tools/nac). Nothing is written on the NAC.
+# Output: metrics/<date>-<tag>/report.txt (+ boot.svg)
+#
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+PLOT=1
+ARGS=()
+for a in "$@"; do
+  case "$a" in
+    --no-plot) PLOT=0 ;;
+    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) ARGS+=("$a") ;;
+  esac
+done
+TAG="${ARGS[0]:-snapshot}"
+SECS="${ARGS[1]:-10}"
+TAG="${TAG//[^A-Za-z0-9_-]/_}"
+
+OUT="$HERE/../metrics/$(date +%Y%m%d-%H%M%S)-$TAG"
+mkdir -p "$OUT"
+OUT="$(cd "$OUT" && pwd)"
+
+echo "[*] collecting report on the NAC (tag=$TAG, ~$((SECS + 30))s)..."
+"$HERE/nac" run "$HERE/nac-metrics.sh" "$TAG" "$SECS" > "$OUT/report.txt" 2> "$OUT/errors.txt" \
+  || echo "    warning: report command returned an error (see errors.txt)"
+echo "    $(wc -l < "$OUT/report.txt" | tr -d ' ') lines -> $OUT/report.txt"
+
+if [ "$PLOT" = 1 ]; then
+  echo "[*] boot timeline (systemd-analyze plot)..."
+  if "$HERE/nac" 'timeout -t 60 systemd-analyze plot 2>/dev/null || systemd-analyze plot' > "$OUT/boot.svg" 2>>"$OUT/errors.txt" \
+     && [ -s "$OUT/boot.svg" ]; then
+    echo "    -> $OUT/boot.svg (open it in a browser)"
+  else
+    rm -f "$OUT/boot.svg"; echo "    (no plot available)"
+  fi
+fi
+
+[ -s "$OUT/errors.txt" ] || rm -f "$OUT/errors.txt"
+echo
+echo "Done: $OUT"
