@@ -29,7 +29,13 @@ goes from `newFramerate="2"` to `newFramerate="1"`. Every caller (parking aid / 
 camera, voice recognition, start-up) already goes through this script, so all their
 reductions keep working.
 
-The change takes effect **immediately**, with no reboot, and persists across reboots.
+The change takes effect **immediately** and persists across restarts. The full power
+cycle below is still **mandatory** after applying or reverting.
+
+> ⚠️ **Then restart the NAC properly (mandatory):** turn the ignition off, wait until
+> the NAC is fully off (the ESP32's LEDs must be off), then turn the ignition back on.
+> **Never force a reboot** (`reboot`, `tools/nac reboot`): it can send the NAC into a
+> boot loop.
 
 ## Files touched
 

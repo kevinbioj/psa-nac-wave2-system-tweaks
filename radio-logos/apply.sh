@@ -4,9 +4,9 @@
 # Target: PSA/Stellantis NAC Wave 2, firmware 21.08.90.52
 # RUN ON THE HEAD UNIT, AS ROOT. Userspace only (no kernel/bootloader).
 #
-# Copies a staged stationLogos tree (built on your computer with
-# add_radio_logo.sh + merge_csv.sh, then copied to the NAC) on top of the
-# factory radio logos. Existing logos are never deleted.
+# Copies a stationLogos tree (the repo's assets/stationLogos, sent to the
+# NAC by push_and_apply.sh) on top of the factory radio logos. Existing
+# logos are never deleted.
 #
 # Usage:  ./apply.sh [staged-stationLogos-dir]     (default: /tmp/stationLogos)
 #
@@ -47,6 +47,14 @@ else
     echo "[*] backup already present: $BAK (kept)"
 fi
 
+# Enough room for the staged files? (overestimates: ignores files they replace)
+need=$(du -sk "$SRC" | cut -f1)
+free=$(df -k "$RADIO" | tail -n 1 | awk '{print $4}')
+if [ -n "$free" ] && [ "$free" -lt $((need + 1024)) ]; then
+    echo "Not enough space for the new logos (${free} KiB free, ~${need} KiB needed): aborting."
+    exit 1
+fi
+
 # Copy staged files on top (adds/overwrites, never deletes).
 cp -R "$SRC"/. "$LOGOS"/ || { echo "copy failed (revert.sh restores the backup)"; exit 1; }
 
@@ -56,5 +64,7 @@ cp -R "$SRC"/. "$LOGOS"/ || { echo "copy failed (revert.sh restores the backup)"
 
 sync
 echo
-echo "Done. Reboot the NAC to reload the radio logos."
+echo "Done."
+echo "MANDATORY: turn the ignition off, wait until the NAC is fully off (ESP32 LEDs off),"
+echo "then turn it back on. Never force a reboot: it can cause a boot loop."
 echo "Revert: ./revert.sh"

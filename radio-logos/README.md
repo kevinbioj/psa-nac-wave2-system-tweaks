@@ -1,79 +1,88 @@
 # radio-logos
 
-**Target:** NAC Wave 2, firmware `21.08.90.52`. **Status:** ⚠️ not yet tested on a
-car. The file layout was checked against the firmware, and the scripts were only
-tested against a copy of the folder tree on a computer.
+**Target:** NAC Wave 2, firmware `21.08.90.52`. **Status:** ✅ tested on a car: works.
 
-Adds logos for FM stations that show none, or replaces existing ones.
+Adds logos for ~415 French stations that show none (FM PI codes and DAB+ SIds), and
+replaces 88 outdated factory logos (ici, Europe 2, E1…).
+
+## Contents
+
+| Path | What it is |
+|---|---|
+| `assets/stationLogos/` | Ready-to-install tree: `FRA/<code>.png` (503 logos) + merged `PI_Code_List.csv` |
+| `push_and_apply.sh` | Run on the Mac: sends `assets/stationLogos` to the NAC and runs `apply.sh` there |
+| `apply.sh` | Run on the NAC: backs up the factory logos once, then copies the new ones on top |
+| `revert.sh` | Run on the NAC: puts the factory logos back from the backup |
+
+The logos come from
+[smeukinou/AugmentedNacWave4](https://github.com/smeukinou/AugmentedNacWave4)
+(`new_radio_icons/`, commit `e85f231`), converted to the Wave 2 format: 256×256 PNG,
+8-bit RGB, no transparency, full tile like the factory logos. Codes with a dubious
+logo (guessed from another station, website icon, photo) or a source under 96 px
+were left out. The logos belong to their stations.
 
 ## How the NAC finds radio logos
 
-- Logos: `/media/datastore/radio/stationLogos/<COUNTRY-ISO3>/<PI>.png`
-  - 256×256 PNG, 8-bit RGB (no transparency)
-  - file name = the station's **RDS PI code** (4 hex digits), e.g. `FRA/F210.png`
-- Index: `/media/datastore/radio/stationLogos/PI_Code_List.csv`
-  (`ID,CC,PI,Label`, CRLF line endings, IDs in sequence)
+- Logos: `/media/datastore/radio/stationLogos/<COUNTRY-ISO3>/<CODE>.png`, where the
+  code is the station's **RDS PI** (FM) or **SId** (DAB+), 4 hex digits, e.g.
+  `FRA/F210.png`.
+- `RadioApp` (`CRadioLogoProvider`) reads
+  `/media/datastore/radio/neighbourhoodLogos/<country>/…/<CODE>.png`. Those folders
+  are symlinks to `stationLogos/<country>` for the current country (taken from the
+  navigation) and its neighbours (FRA → BEL, CHE, DEU, ESP, GBR, ITA, LUX). The lookup
+  is by file name only.
+- Logos broadcast by the stations themselves (DAB+ slideshow) are never shown. The
+  firmware has no path to display them.
+- Index: `/media/datastore/radio/stationLogos/PI_Code_List.csv`. No program in the
+  firmware reads it: we keep it up to date anyway (`ID,CC,PI,Label`, CRLF line
+  endings, IDs in sequence).
 - `/media/datastore` is on the eMMC, mounted read-only. The firmware's own
   `/usr/bin/ovip-ssw-remount-eMMC.sh RORW|RWRO` switches it to read-write and back.
 
-## 1. Prepare logos on your computer (macOS)
-
-Nothing in this step touches the car. `add_radio_logo.sh` uses `sips`, which comes
-with macOS.
+## Install (from the Mac)
 
 ```sh
-cd radio-logos
-
-# Get the factory CSV from the NAC
-../tools/nac pull /media/datastore/radio/stationLogos/PI_Code_List.csv ./PI_Code_List.factory.csv
-
-# Stage one logo per station: <country> <PI> <image> ["Label"]
-./add_radio_logo.sh FR F210 ~/Downloads/nova.png "FR_F210_NOVA"
-./add_radio_logo.sh DE D3AB ~/Downloads/ndr2.jpg
-
-# Merge your additions into the factory CSV (IDs continue from the last one)
-./merge_csv.sh ./PI_Code_List.factory.csv
+export NAC_IP=192.168.x.y
+radio-logos/push_and_apply.sh
 ```
 
-The result is in `logo-staging/media/datastore/radio/stationLogos/`.
+> ⚠️ **Then restart the NAC properly (mandatory):** turn the ignition off, wait until
+> the NAC is fully off (the ESP32's LEDs must be off), then turn the ignition back on.
+> **Never force a reboot** (`reboot`, `tools/nac reboot`): it can send the NAC into a
+> boot loop.
 
-Tips:
-
-- An RDS app on your phone or a site like fmscan.org gives you a station's PI code.
-- Use a logo **without transparency**. Factory logos are plain RGB, so put
-  transparent logos on a background first.
-
-## 2. Copy the staged tree to the NAC
-
-```sh
-tar czf - -C logo-staging/media/datastore/radio stationLogos \
-  | ../tools/nac 'rm -rf /tmp/stationLogos && tar xzf - -C /tmp'
-```
-
-## 3. Apply / revert
-
-```sh
-../tools/nac run apply.sh            # installs from /tmp/stationLogos (default)
-../tools/nac run apply.sh /some/dir  # or from another folder on the NAC
-../tools/nac reboot
-```
-
-`apply.sh` copies the staged files on top of the factory ones. It adds and
-overwrites, but never deletes. The first time, it saves the whole factory folder to
+`apply.sh` copies the files on top of the factory ones. It adds and overwrites, but
+never deletes. The first time, it saves the whole factory folder to
 `/media/datastore/radio/stationLogos.orig.tgz`. That backup is on the eMMC, so it
-survives reboots. Before writing it, the script checks there is enough free space.
+survives reboots. The script checks free space before the backup and before the copy
+(the logos add about 15 MB).
+
+## Revert
 
 ```sh
-../tools/nac run revert.sh && ../tools/nac reboot
+tools/nac run radio-logos/revert.sh
 ```
+
+> ⚠️ **Then restart the NAC properly (mandatory):** turn the ignition off, wait until
+> the NAC is fully off (the ESP32's LEDs must be off), then turn the ignition back on.
+> **Never force a reboot** (`reboot`, `tools/nac reboot`): it can send the NAC into a
+> boot loop.
 
 `revert.sh` puts the factory folder back exactly as it was. It extracts the backup
-next to the current folder and only swaps it in once extraction has worked. The
-backup itself is kept.
+next to the current folder and only swaps it in once extraction has worked. It then
+deletes the backup (`stationLogos.orig.tgz`) and any leftover temp folder, so the
+eMMC is back to its factory state. Running it again does nothing.
+
+## Adding or changing a logo
+
+Drop a 256×256 RGB PNG (no transparency) named after the code into
+`assets/stationLogos/<COUNTRY-ISO3>/`, add its line at the end of
+`assets/stationLogos/PI_Code_List.csv` (next ID, CRLF), then run `push_and_apply.sh`
+again. An RDS app on your phone or a site like fmscan.org gives you a station's code.
 
 ## Files touched
 
 | Path | Change | Backup |
 |---|---|---|
-| `/media/datastore/radio/stationLogos/<CC>/<PI>.png` | added / replaced | `stationLogos.orig.tgz` |
+| `/media/datastore/radio/stationLogos/<CC>/<CODE>.png` | added / replaced | `stationLogos.orig.tgz` |
 | `/media/datastore/radio/stationLogos/PI_Code_List.csv` | replaced by merged CSV | `stationLogos.orig.tgz` |

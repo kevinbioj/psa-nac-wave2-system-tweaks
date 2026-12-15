@@ -65,3 +65,5 @@ fi
 
 echo
 echo "Done. Revert: ./revert.sh"
+echo "MANDATORY: turn the ignition off, wait until the NAC is fully off (ESP32 LEDs off),"
+echo "then turn it back on. Never force a reboot: it can cause a boot loop."

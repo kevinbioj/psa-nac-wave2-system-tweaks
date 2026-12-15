@@ -1,14 +1,6 @@
 # carplay-iphone-boost
 
-**Target:** NAC Wave 2, firmware `21.08.90.52`. **Status:** ❌ **DO NOT USE: makes the
-NAC crash and reboot on about one boot out of two.** Confirmed on a real car:
-removing the rule (`revert.sh`) fixes it.
-
-Suspected cause: the rule fires during udev coldplug, very early in boot. It then
-starts the CarPlay daemon (`oip-pi-dipo`, `WatchdogSec=10`,
-`OnFailure=recovery@…:5`) before the HMI is up. If the daemon misses its watchdog,
-the firmware's recovery system can restart the whole unit. Evidence would show up as
-`RECOVER:` lines in `/var/lib/systemd/system_status.txt`.
+**Target:** NAC Wave 2, firmware `21.08.90.52`. **Status:** ✅ tested on a car: works.
 
 When an iPhone is connected while the NAC is booting, this mod tells the head
 unit to bring CarPlay up first. It covers both cases: the phone was left plugged in, or
@@ -48,9 +40,6 @@ LABEL="nac_mods_cp_boost_end"
   `mms`, `mms-device-monitor`, the CarPlay daemon `oip-pi-dipo` and the CarPlay app,
   then gives them CPU priority for 20 s. No new mechanism is introduced.
 
-It works alongside [`carplay-boot-priority`](../carplay-boot-priority/), which moves
-CarPlay up the boot order whether or not a phone is connected. This mod adds a CPU boost
-and an immediate start when a phone *is* connected.
 
 ## Files touched
 
@@ -61,9 +50,14 @@ and an immediate start when a phone *is* connected.
 ## Apply / revert
 
 ```sh
-tools/nac run carplay-iphone-boost/apply.sh  && tools/nac reboot
-tools/nac run carplay-iphone-boost/revert.sh && tools/nac reboot
+tools/nac run carplay-iphone-boost/apply.sh
+tools/nac run carplay-iphone-boost/revert.sh
 ```
+
+> ⚠️ **Then restart the NAC properly (mandatory):** turn the ignition off, wait until
+> the NAC is fully off (the ESP32's LEDs must be off), then turn the ignition back on.
+> **Never force a reboot** (`reboot`, `tools/nac reboot`): it can send the NAC into a
+> boot loop.
 
 ## Checking it works
 

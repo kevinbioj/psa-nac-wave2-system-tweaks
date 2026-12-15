@@ -13,24 +13,25 @@ infotainment head unit (Peugeot, Citroën, DS, Opel…).
 
 All results below are from one car on firmware `21.08.90.52`.
 
-- **Works?** Does it install and run without breaking anything?
-- **Useful?** Does it make a difference you can notice?
+| Mod | Goal | Status |
+|---|---|---|
+| [`ui-60fps/`](ui-60fps/) | Run the interface at 60 fps instead of 30 fps (start-up, reversing camera and voice keep their stock limits) | ✅ Works |
+| [`carplay-iphone-boost/`](carplay-iphone-boost/) | Start CarPlay right away with a CPU boost when an iPhone is connected during boot | ✅ Works |
+| [`radio-logos/`](radio-logos/) | Add ~415 missing French station logos (FM PI and DAB+ SId) and refresh 88 factory ones. Logos included in the repo | ✅ Works |
 
-| Mod | Goal | Works? | Useful? |
-|---|---|---|---|
-| [`ui-60fps/`](ui-60fps/) | Run the interface at 60 fps instead of 30 fps (start-up, reversing camera and voice keep their stock limits) | ✅ Yes | ✅ **Yes**: the UI is visibly smoother |
-| [`carplay-boot-priority/`](carplay-boot-priority/) | Start CarPlay 6th in the boot order instead of 12th (right after the firewall) | ✅ Yes, no side effects | 🟢 **Probably**: CarPlay feels faster to come up at boot (not measured yet) |
-| [`carplay-fast-start/`](carplay-fast-start/) | Remove a fixed 20 s `sleep` from `atb_up.sh`, which runs at boot | ✅ Yes, no side effects | ❌ **No**: no effect on CarPlay start-up. The script sets up the telematics box (ATB2) USB link, not CarPlay's |
-| [`logging-reduction/`](logging-reduction/) | Lower media-server logging and stop continuous DLT trace files in RAM | ✅ Yes, no side effects | ❌ **No**: no speed-up you can feel |
-| [`service-trim/`](service-trim/) | Stop 3 background services that only log diagnostics (`top`, `topmem`, disk stats) | ✅ Yes, no side effects | ❌ **No**: no speed-up you can feel |
-| [`radio-logos/`](radio-logos/) | Add or replace FM station logos (by RDS PI code) | ⚠️ Not tested on a car yet | Cosmetic only |
-| [`carplay-iphone-boost/`](carplay-iphone-boost/) | Start CarPlay right away with a CPU boost when an iPhone is connected during boot | ❌ **No**: the NAC crashes and reboots on ~1 boot out of 2. **Do not use** | n/a |
+> ⚠️ **After applying (or reverting) a mod, a full power cycle is MANDATORY.**
+> Never use `reboot` or force a restart: see [Restarting the NAC](#restarting-the-nac-mandatory).
+
+Retired mods, either useless or harmful, are in [`old/`](old/). **Don't install
+them.** If one is still on your NAC, run its `revert.sh` (see [`old/README.md`](old/README.md)).
 
 Each mod lives in its own folder with:
 
 - `apply.sh`: installs the mod. It backs up every file before changing it,
   and you can run it more than once safely.
-- `revert.sh`: restores the backed-up originals.
+- `revert.sh`: restores the backed-up originals, then deletes every leftover the mod
+  created (`.orig` backups, temp files). Each backup is only deleted once the restored
+  file is checked identical to it. Running it again does nothing.
 - `README.md`: what the mod changes, why, and what to expect.
 
 ## Prerequisites
@@ -43,18 +44,27 @@ Each mod lives in its own folder with:
 
 All `apply.sh` / `revert.sh` scripts run **on the head unit, as root**.
 They are plain `/bin/sh` scripts and do not need any other file from their folder
-(except `radio-logos`, which needs the logos you prepared). You can either copy them
-to the NAC or stream them over SSH with the helper below. Streaming writes nothing
-to the NAC's flash:
+(except `radio-logos`: its `push_and_apply.sh` sends the `assets/` folder first). You
+can either copy them to the NAC or stream them over SSH with the helper below.
+Streaming writes nothing to the NAC's flash:
 
 ```sh
 export NAC_IP=192.168.1.42            # your NAC's IP
-tools/nac run carplay-fast-start/apply.sh
-tools/nac run carplay-fast-start/revert.sh
+tools/nac run ui-60fps/apply.sh
+tools/nac run ui-60fps/revert.sh
 ```
 
-Some mods only take effect after a reboot (`tools/nac reboot`). Each README says
-whether yours does.
+## Restarting the NAC (mandatory)
+
+After you apply **or revert** any mod:
+
+1. **Turn the ignition off.**
+2. **Wait until the NAC is fully off: the ESP32's LEDs must be off.**
+3. **Turn the ignition back on.**
+
+**Never force a reboot instead** (`reboot`, `tools/nac reboot`, holding the phone
+button…). Restarting the NAC without this full shutdown can send it into a **boot
+loop**.
 
 ## Safety
 

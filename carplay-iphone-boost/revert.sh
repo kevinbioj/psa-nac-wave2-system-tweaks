@@ -16,3 +16,5 @@ rm -f "$RULE" && echo "removed $RULE"
 udevadm control --reload-rules 2>/dev/null || true
 mount -o remount,ro / 2>/dev/null || true
 echo "Done."
+echo "MANDATORY: turn the ignition off, wait until the NAC is fully off (ESP32 LEDs off),"
+echo "then turn it back on. Never force a reboot: it can cause a boot loop."

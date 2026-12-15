@@ -63,6 +63,9 @@ if grep -qE 'nac-mods|adaptive wait' /usr/sbin/atb_up.sh 2>/dev/null; then st ca
 if grep -q 'nac-mods: carplay-boot-priority' /etc/systemd/system/cgroups/staged-boot.sh 2>/dev/null; then st carplay-boot-priority APPLIED; else st carplay-boot-priority no; fi
 if [ -f /etc/udev/rules.d/61-nac-mods-carplay-iphone-boost.rules ]; then st carplay-iphone-boost APPLIED; else st carplay-iphone-boost no; fi
 if grep -q 'nac-mods: ui-60fps' /usr/bin/ovip-sys-framerate-reduction.sh 2>/dev/null; then st ui-60fps APPLIED; else st ui-60fps no; fi
+if grep -q 'nac-mods: qml-gc-tuning' /etc/systemd/system.conf 2>/dev/null; then st qml-gc-tuning APPLIED; else st qml-gc-tuning no; fi
+st "HMI GC env" "$(tr '\0' '\n' < /proc/$(pidof UIFwkMasterProcess 2>/dev/null | cut -d' ' -f1)/environ 2>/dev/null | grep -E 'QV4_MM|OVIP_UIFWK' | tr '\n' ' ')"
+st screen-cache "$([ -f /usr/share/ovip/ScreenManager/UIFWKCacheStrategy.txt.orig ] && echo "APPLIED ($(grep -c CACHE_NONE /usr/share/ovip/ScreenManager/UIFWKCacheStrategy.txt) x CACHE_NONE)" || echo no)"
 for f in /etc/mms.conf /var/lib/mms/mms.conf; do
     if [ -f "$f" ]; then st "mms $f" "$(grep '^verbose_level' $f || echo 'verbose_level: (absent)')"; else st "mms $f" "(file absent)"; fi
 done
@@ -71,6 +74,9 @@ st "dlt LoggingLevel" "$(grep -E '^LoggingLevel' /etc/dlt.conf 2>/dev/null | hea
 for s in top topmem ovip-sys-diskfree-statistic ovip-core-audio-pulse-monitor; do
     l=$(readlink /etc/systemd/system/$s.service 2>/dev/null)
     st "service $s" "$([ "$l" = /dev/null ] && echo MASKED || echo "$(systemctl is-active $s.service 2>/dev/null)")"
+done
+for s in ovip-core-nav-gposlog-navigation ovip-core-ssw-lvds-tracer ovip-sys-mirrorlink oip-pi-mirrorlink ovip-sys-connsrv-androidauto oip-pi-androidauto ovip-core-media-cdcandriver ovip-sys-brw-webbrowser; do
+    st "candidate $s" "$(systemctl is-active $s.service 2>/dev/null)"
 done
 st "radio logos backup" "$([ -f /media/datastore/radio/stationLogos.orig.tgz ] && echo present || echo none)"
 st "framerate reasons" "$(cat /run/framerate-reduction.txt 2>/dev/null | tr '\n' ' ')(empty = default: 30 fps stock, 60 fps with ui-60fps)"
